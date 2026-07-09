@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>迷宮貪吃蛇大冒險</title>
+    <style>
+        body {
+            background-color: #2c3e50;
+            color: #ecf0f1;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+        }
+
+        h1 {
+            margin-bottom: 10px;
+        }
+
+        #scoreboard {
+            display: flex;
+            gap: 40px;
+            font-size: 20px;
+            margin-bottom: 15px;
+            font-weight: bold;
+        }
+
+        .score-box {
+            background: #34495e;
+            padding: 10px 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+        }
+
+        #game-container {
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        canvas {
+            background-color: #1a252f;
+            display: block;
+        }
+
+        #controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 15px;
+        }
+
+        button {
+            background-color: #e67e22;
+            color: white;
+            border: none;
+            padding: 10px 25px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.2s;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+        }
+
+        button:hover {
+            background-color: #d35400;
+        }
+
+        button:focus {
+            outline: none;
+        }
+
+        #pause-indicator {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 48px;
+            font-weight: bold;
+            color: #f1c40f;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 20px 40px;
+            border-radius: 10px;
+            display: none;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>迷宮貪吃蛇</h1>
+
+    <div id="scoreboard">
+        <div class="score-box">目前分數: <span id="current-score">0</span></div>
+        <div class="score-box">最高紀錄: <span id="high-score">0</span></div>
+    </div>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="500" height="500"></canvas>
+        <div id="pause-indicator">已暫停</div>
+    </div>
+
+    <div id="controls">
+        <button id="pause-btn">暫停 / 繼續 (Space)</button>
+        <button id="restart-btn">重新開始</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('current-score');
+        const highScoreEl = document.getElementById('high-score');
+        const pauseBtn = document.getElementById('pause-btn');
+        const restartBtn = document.getElementById('restart-btn');
+        const pauseIndicator = document.getElementById('pause-indicator');
+
+        // 遊戲參數配置
+        const gridSize = 25; // 每個格子的像素大小 (500/25 = 20x20 個格子)
+        const tileCount = canvas.width / gridSize;
+        
+        let snake = [];
+        let food = { x: 0, y: 0 };
+        let dx = gridSize; // 初始向右移動
+        let dy = 0;
+        let score = 0;
+        let highScore = localStorage.getItem('snake_maze_high') || 0;
+        let isPaused = false;
+        let gameInterval = null;
+        let nextDirection = { dx: gridSize, dy: 0 }; // 防止快手按鍵導致自殺的緩衝
+
+        // 迷宮地圖設計 (1 代表牆壁，0 代表通道)
+        // 20x20 的網格矩陣
+        const maze = [
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            [0,1,1,0,0,0,1,1,1,0,0,1,1,1,0,0,0,1,1,0],
+            [0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            [0,0,0,1,1,1,1,0,0,0,0,0,0,1,1,1,1,0,0,0],
+            [0,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0],
+            [0,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0],
+            [0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0],
+            [0,1,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,1,0],
+            [0,1,0,0,1,0,0,0,1,0,0,1,0,0,0,1,0,0,1,0],
+            [0,1,0,0,1,0,0,0,1,0,0,1,0,0,0,1,0,0,1,0],
+            [0,1,0,0,0,0,0,0,1,1,1,1,0,0,0,0,0,0,1,0],
+            [0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0],
+            [0,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0],
+            [0,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0],
+            [0,0,0,1,1,1,1,0,0,0,0,0,0,1,1,1,1,0,0,0],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            [0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0],
+            [0,1,1,0,0,0,1,1,1,0,0,1,1,1,0,0,0,1,1,0],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+        ];
+
+        // 初始化與最高紀錄顯示
+        highScoreEl.textContent = highScore;
+
+        // 啟動遊戲
+        initGame();
+
+        function initGame() {
+            // 蛇的初始位置 (選在沒有牆壁的左側安全區)
+            snake = [
+                { x: 4 * gridSize, y: 3 * gridSize },
+                { x: 3 * gridSize, y: 3 * gridSize },
+                { x: 2 * gridSize, y: 3 * gridSize }
+            ];
+            dx = gridSize;
+            dy = 0;
+            nextDirection = { dx: gridSize, dy: 0 };
+            score = 0;
+            scoreEl.textContent = score;
+            isPaused = false;
+            pauseIndicator.style.display = 'none';
+
+            generateFood();
+            
+            if (gameInterval) clearInterval(gameInterval);
+            gameInterval = setInterval(gameLoop, 130); // 控制遊戲速度 (毫秒)
+        }
+
+        // 遊戲主迴圈
+        function gameLoop() {
+            if (isPaused) return;
+
+            // 套用玩家決定的方向
+            dx = nextDirection.dx;
+            dy = nextDirection.dy;
+
+            moveSnake();
+
+            if (checkGameOver()) {
+                clearInterval(gameInterval);
+                alert(`遊戲結束！您的得分是: ${score}`);
+                initGame();
+                return;
+            }
+
+            checkFoodEat();
+            draw();
+        }
+
+        // 移動蛇
+        function moveSnake() {
+            const head = { x: snake[0].x + dx, y: snake[0].y + dy };
+            snake.unshift(head); // 在最前面加上新蛇頭
+            snake.pop(); // 移除蛇尾
+        }
+
+        // 檢查是否碰撞 (遊戲結束條件)
+        function checkGameOver() {
+            const head = snake[0];
+
+            // 1. 撞邊界
+            if (head.x < 0 || head.x >= canvas.width || head.y < 0 || head.y >= canvas.height) {
+                return true;
+            }
+
+            // 2. 撞自己
+            for (let i = 1; i < snake.length; i++) {
+                if (head.x === snake[i].x && head.y === snake[i].y) return true;
+            }
+
+            // 3. 撞迷宮牆壁
+            const gridX = Math.floor(head.x / gridSize);
+            const gridY = Math.floor(head.y / gridSize);
+            if (maze[gridY] && maze[gridY][gridX] === 1) {
+                return true;
+            }
+
+            return false;
+        }
+
+        // 檢查是否吃到食物
+        function checkFoodEat() {
+            const head = snake[0];
+            if (head.x === food.x && head.y === food.y) {
+                score += 10;
+                scoreEl.textContent = score;
+
+                // 更新最高紀錄
+                if (score > highScore) {
+                    highScore = score;
+                    highScoreEl.textContent = highScore;
+                    localStorage.setItem('snake_maze_high', highScore);
+                }
+
+                // 蛇增長 (藉由在尾巴複製一節來達成)
+                const tail = snake[snake.length - 1];
+                snake.push({ x: tail.x, y: tail.y });
+
+                generateFood();
+            }
+        }
+
+        // 隨機生成食物 (確保不生在蛇身上，也不生在牆壁內)
+        function generateFood() {
+            while (true) {
+                const gridX = Math.floor(Math.random() * tileCount);
+                const gridY = Math.floor(Math.random() * tileCount);
+
+                // 檢查是否生在牆壁上
+                if (maze[gridY][gridX] === 1) continue;
+
+                // 檢查是否生在蛇身上
+                const isOnSnake = snake.some(segment => segment.x === gridX * gridSize && segment.y === gridY * gridSize);
+                if (isOnSnake) continue;
+
+                food = { x: gridX * gridSize, y: gridY * gridSize };
+                break;
+            }
+        }
+
+        // 繪製畫面
+        function draw() {
+            // 清空畫布
+            ctx.fillStyle = '#1a252f';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 1. 繪製迷宮牆壁
+            ctx.fillStyle = '#7f8c8d'; // 牆壁顏色：灰色
+            for (let r = 0; r < tileCount; r++) {
+                for (let c = 0; c < tileCount; c++) {
+                    if (maze[r][c] === 1) {
+                        ctx.fillRect(c * gridSize, r * gridSize, gridSize - 1, gridSize - 1);
+                    }
+                }
+            }
+
+            // 2. 繪製食物
+            ctx.fillStyle = '#e74c3c'; // 食物顏色：紅色
+            ctx.beginPath();
+            ctx.arc(food.x + gridSize/2, food.y + gridSize/2, gridSize/2 - 2, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 3. 繪製蛇
+            snake.forEach((segment, index) => {
+                // 蛇頭用深綠，蛇身用淺綠
+                ctx.fillStyle = index === 0 ? '#27ae60' : '#2ecc71';
+                ctx.fillRect(segment.x, segment.y, gridSize - 1, gridSize - 1);
+                
+                // 給蛇頭畫個小眼睛增加趣味
+                if(index === 0) {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(segment.x + 6, segment.y + 6, 4, 4);
+                }
+            });
+        }
+
+        // 切換暫停狀態
+        function togglePause() {
+            isPaused = !isPaused;
+            if (isPaused) {
+                pauseIndicator.style.display = 'block';
+            } else {
+                pauseIndicator.style.display = 'none';
+            }
+        }
+
+        // 鍵盤操作監聽
+        window.addEventListener('keydown', e => {
+            // 防止方向鍵與空白鍵觸發網頁捲動
+            if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+                e.preventDefault();
+            }
+
+            if (e.code === 'Space') {
+                togglePause();
+                return;
+            }
+
+            // 如果在暫停狀態，按方向鍵不應該能操作
+            if (isPaused) return;
+
+            switch (e.code) {
+                case 'ArrowUp':
+                    if (dy === 0) nextDirection = { dx: 0, dy: -gridSize };
+                    break;
+                case 'ArrowDown':
+                    if (dy === 0) nextDirection = { dx: 0, dy: gridSize };
+                    break;
+                case 'ArrowLeft':
+                    if (dx === 0) nextDirection = { dx: -gridSize, dy: 0 };
+                    break;
+                case 'ArrowRight':
+                    if (dx === 0) nextDirection = { dx: gridSize, dy: 0 };
+                    break;
+            }
+        });
+
+        // 按鈕事件監聽
+        pauseBtn.addEventListener('click', () => {
+            togglePause();
+            // 點擊後讓按鈕失焦，防止之後按空白鍵重複觸發點擊
+            pauseBtn.blur(); 
+        });
+
+        restartBtn.addEventListener('click', () => {
+            initGame();
+            restartBtn.blur();
+        });
+    </script>
+</body>
+</html>
